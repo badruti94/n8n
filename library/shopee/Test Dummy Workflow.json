@@ -1,0 +1,184 @@
+{
+  "name": "Toko Online Order Pack - TEST dummy (Normalize -> Sheet -> WA)",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "return [{ json: {\"response\": {\"order_list\": [{\"order_sn\": \"TEST001\", \"buyer_username\": \"budi_toko\", \"item_list\": [{\"item_name\": \"Kemeja Linen Pria\", \"model_quantity_purchased\": 2}, {\"item_name\": \"Celana Chino\", \"model_quantity_purchased\": 1}], \"total_amount\": 459000, \"order_status\": \"READY_TO_SHIP\", \"create_time\": 1793067300, \"recipient_address\": {\"phone\": \"6281234567890\"}}, {\"order_sn\": \"TEST002\", \"buyer_username\": \"siti_shop\", \"item_list\": [{\"item_name\": \"Dress Midi Floral\", \"model_quantity_purchased\": 1}], \"total_amount\": 189000, \"order_status\": \"SHIPPED\", \"create_time\": 1793071800, \"recipient_address\": {\"phone\": \"\"}}, {\"order_sn\": \"TEST003\", \"buyer_username\": \"agus_store\", \"item_list\": [{\"item_name\": \"Sepatu Sneakers\", \"model_quantity_purchased\": 1}, {\"item_name\": \"Kaos Polos\", \"model_quantity_purchased\": 3}], \"total_amount\": 725000, \"order_status\": \"COMPLETED\", \"create_time\": 1793007900, \"recipient_address\": {\"phone\": \"6289876543210\"}}]}} }];"
+      },
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Dummy Orders (test only)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const orders = $input.first().json.response?.order_list || [];\nreturn orders.map(o => {\n  const items = (o.item_list || []).map(i => `${i.item_name} x${i.model_quantity_purchased}`).join(', ');\n  return { json: {\n    order_sn: o.order_sn,\n    buyer: o.buyer_username || '',\n    items,\n    total: o.total_amount || 0,\n    status: o.order_status || '',\n    created: o.create_time ? new Date(o.create_time * 1000).toISOString() : '',\n    phone: (o.recipient_address && o.recipient_address.phone) || '',\n  }};\n});"
+      },
+      "id": "1f66618f-a5b0-4033-af52-63e7e80faa85",
+      "name": "Normalize Orders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SHEET_URL_OR_ID",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "order_sn": "={{ $json.order_sn }}",
+            "buyer": "={{ $json.buyer }}",
+            "items": "={{ $json.items }}",
+            "total": "={{ $json.total }}",
+            "status": "={{ $json.status }}",
+            "created": "={{ $json.created }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "3f12ed11-3365-4c3f-b294-4c86415a2a35",
+      "name": "Append to Master Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e69af68c-c551-4359-b77e-59993bb938cc",
+              "leftValue": "={{ $json.phone }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {},
+        "looseTypeValidation": true
+      },
+      "id": "b4e5e305-4564-4051-9e55-3e61e383ddd6",
+      "name": "Has Phone?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendTemplate",
+        "phoneNumberId": "YOUR_WA_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.phone }}",
+        "template": "order_status_update",
+        "language": "id",
+        "templateParameters": {
+          "parameters": [
+            {
+              "name": "1",
+              "value": "={{ $json.buyer }}"
+            },
+            {
+              "name": "2",
+              "value": "={{ $json.order_sn }}"
+            },
+            {
+              "name": "3",
+              "value": "={{ $json.status }}"
+            }
+          ]
+        }
+      },
+      "id": "83d33b20-f5fa-4aaa-93f9-3cdf483e145f",
+      "name": "Send WA Status Update",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Dummy Orders (test only)": {
+      "main": [
+        [
+          {
+            "node": "Normalize Orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Orders": {
+      "main": [
+        [
+          {
+            "node": "Append to Master Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Master Sheet": {
+      "main": [
+        [
+          {
+            "node": "Has Phone?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Phone?": {
+      "main": [
+        [
+          {
+            "node": "Send WA Status Update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "pinData": {}
+}

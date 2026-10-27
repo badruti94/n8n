@@ -1,0 +1,455 @@
+{
+  "name": "Toko Online Order Pack (Shopee -> Sheet -> WA)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "24d9bcab-5457-48c9-b4c0-1615ca6d5882",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e809ff36-827f-49ec-9304-82c54c8764e1",
+              "name": "partner_id",
+              "type": "string",
+              "value": "YOUR_PARTNER_ID"
+            },
+            {
+              "id": "b22dd5a3-e4c4-4eed-9173-00ffab3539d4",
+              "name": "partner_key",
+              "type": "string",
+              "value": "YOUR_PARTNER_KEY"
+            },
+            {
+              "id": "9a56b20a-9789-48e5-8399-1e52c081a78b",
+              "name": "shop_id",
+              "type": "string",
+              "value": "YOUR_SHOP_ID"
+            },
+            {
+              "id": "01d90364-7631-4774-b8b6-51f4e2d44196",
+              "name": "access_token",
+              "type": "string",
+              "value": "YOUR_ACCESS_TOKEN"
+            },
+            {
+              "id": "7a6b91de-a19f-4dcf-9c43-260c4c1b31d4",
+              "name": "base_url",
+              "type": "string",
+              "value": "https://partner.test-stable.shopeemobile.com"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b540ed19-68a8-4078-a6b9-a5518878f1c7",
+      "name": "Shopee Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst cfg = $input.first().json;\nconst now = Math.floor(Date.now() / 1000);\nconst path = '/api/v2/order/get_order_list';\nconst baseString = `${cfg.partner_id}${path}${now}${cfg.access_token}${cfg.shop_id}`;\nconst sign = crypto.createHmac('sha256', cfg.partner_key).update(baseString).digest('hex');\nreturn [{\n  json: {\n    ...cfg,\n    timestamp: now,\n    time_from: now - 900,\n    time_to: now,\n    sign,\n    list_path: path,\n  }\n}];"
+      },
+      "id": "5532766f-c8f3-488f-9fb8-84eeed586e35",
+      "name": "Prepare get_order_list",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.base_url + $json.list_path }}",
+        "authentication": "none",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "partner_id",
+              "value": "={{ $json.partner_id }}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $json.access_token }}"
+            },
+            {
+              "name": "shop_id",
+              "value": "={{ $json.shop_id }}"
+            },
+            {
+              "name": "sign",
+              "value": "={{ $json.sign }}"
+            },
+            {
+              "name": "time_range_field",
+              "value": "create_time"
+            },
+            {
+              "name": "time_from",
+              "value": "={{ $json.time_from }}"
+            },
+            {
+              "name": "time_to",
+              "value": "={{ $json.time_to }}"
+            },
+            {
+              "name": "page_size",
+              "value": "20"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "595ca534-99d0-49b5-a2a6-d9d2e9eec29b",
+      "name": "Get Order List",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const orders = $input.first().json.response?.order_list || [];\nif (!orders.length) return [];\nreturn orders.map(o => ({ json: { order_sn: o.order_sn } }));"
+      },
+      "id": "e4cf45fb-e754-4017-a3e6-7216a0dd8edd",
+      "name": "Extract Order SNs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nif (!staticData.processed) staticData.processed = [];\nconst processed = new Set(staticData.processed);\nconst fresh = [];\nfor (const item of $input.all()) {\n  const sn = item.json.order_sn;\n  if (!processed.has(sn)) {\n    processed.add(sn);\n    fresh.push(item);\n  }\n}\nstaticData.processed = [...processed].slice(-5000);\nreturn fresh;"
+      },
+      "id": "b098ce30-3d54-440d-b45e-eda36b4b9771",
+      "name": "Dedup Order SNs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst cfg = $('Shopee Config').first().json;\nconst sns = $input.all().map(i => i.json.order_sn);\nif (!sns.length) return [];\nconst now = Math.floor(Date.now() / 1000);\nconst path = '/api/v2/order/get_order_detail';\nconst baseString = `${cfg.partner_id}${path}${now}${cfg.access_token}${cfg.shop_id}`;\nconst sign = crypto.createHmac('sha256', cfg.partner_key).update(baseString).digest('hex');\nreturn [{ json: {\n  partner_id: cfg.partner_id,\n  timestamp: now,\n  access_token: cfg.access_token,\n  shop_id: cfg.shop_id,\n  sign,\n  order_sn_list: sns,\n  base_url: cfg.base_url,\n  detail_path: path,\n}}];"
+      },
+      "id": "b72e9ee1-435f-491b-b3b5-be0c2b17a4af",
+      "name": "Prepare get_order_detail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.base_url + $json.detail_path }}",
+        "authentication": "none",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ partner_id: $json.partner_id, timestamp: $json.timestamp, access_token: $json.access_token, shop_id: $json.shop_id, sign: $json.sign, order_sn_list: $json.order_sn_list }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "6d5b7bc0-b32f-42ff-b995-7c66652e1428",
+      "name": "Get Order Detail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const orders = $input.first().json.response?.order_list || [];\nreturn orders.map(o => {\n  const items = (o.item_list || []).map(i => `${i.item_name} x${i.model_quantity_purchased}`).join(', ');\n  return { json: {\n    order_sn: o.order_sn,\n    buyer: o.buyer_username || '',\n    items,\n    total: o.total_amount || 0,\n    status: o.order_status || '',\n    created: o.create_time ? new Date(o.create_time * 1000).toISOString() : '',\n    phone: (o.recipient_address && o.recipient_address.phone) || '',\n  }};\n});"
+      },
+      "id": "1f66618f-a5b0-4033-af52-63e7e80faa85",
+      "name": "Normalize Orders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SHEET_URL_OR_ID",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "order_sn": "={{ $json.order_sn }}",
+            "buyer": "={{ $json.buyer }}",
+            "items": "={{ $json.items }}",
+            "total": "={{ $json.total }}",
+            "status": "={{ $json.status }}",
+            "created": "={{ $json.created }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "3f12ed11-3365-4c3f-b294-4c86415a2a35",
+      "name": "Append to Master Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e69af68c-c551-4359-b77e-59993bb938cc",
+              "leftValue": "={{ $json.phone }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {},
+        "looseTypeValidation": true
+      },
+      "id": "b4e5e305-4564-4051-9e55-3e61e383ddd6",
+      "name": "Has Phone?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendTemplate",
+        "phoneNumberId": "YOUR_WA_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.phone }}",
+        "template": "order_status_update",
+        "language": "id",
+        "templateParameters": {
+          "parameters": [
+            {
+              "name": "1",
+              "value": "={{ $json.buyer }}"
+            },
+            {
+              "name": "2",
+              "value": "={{ $json.order_sn }}"
+            },
+            {
+              "name": "3",
+              "value": "={{ $json.status }}"
+            }
+          ]
+        }
+      },
+      "id": "83d33b20-f5fa-4aaa-93f9-3cdf483e145f",
+      "name": "Send WA Status Update",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        2660,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Shopee Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shopee Config": {
+      "main": [
+        [
+          {
+            "node": "Prepare get_order_list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare get_order_list": {
+      "main": [
+        [
+          {
+            "node": "Get Order List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Order List": {
+      "main": [
+        [
+          {
+            "node": "Extract Order SNs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Order SNs": {
+      "main": [
+        [
+          {
+            "node": "Dedup Order SNs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedup Order SNs": {
+      "main": [
+        [
+          {
+            "node": "Prepare get_order_detail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare get_order_detail": {
+      "main": [
+        [
+          {
+            "node": "Get Order Detail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Order Detail": {
+      "main": [
+        [
+          {
+            "node": "Normalize Orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Orders": {
+      "main": [
+        [
+          {
+            "node": "Append to Master Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Master Sheet": {
+      "main": [
+        [
+          {
+            "node": "Has Phone?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Phone?": {
+      "main": [
+        [
+          {
+            "node": "Send WA Status Update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "pinData": {}
+}

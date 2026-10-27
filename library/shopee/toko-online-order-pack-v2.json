@@ -1,0 +1,644 @@
+{
+  "name": "Toko Online Order Pack v2 (Shopee -> Sheet -> WA)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "24d9bcab-5457-48c9-b4c0-1615ca6d5882",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bf43616c-97fe-445e-8825-2f20260680a5",
+              "name": "partner_id",
+              "value": "YOUR_PARTNER_ID",
+              "type": "string"
+            },
+            {
+              "id": "94209c5c-eb87-491f-991d-6c3c05e99910",
+              "name": "partner_key",
+              "value": "={{ $env.SHOPEE_PARTNER_KEY }}",
+              "type": "string"
+            },
+            {
+              "id": "c284aeb2-d653-4ffd-aee4-f97f185ad66e",
+              "name": "shop_id",
+              "value": "YOUR_SHOP_ID",
+              "type": "string"
+            },
+            {
+              "id": "4e660522-0193-4d4c-afa6-b8829876edd0",
+              "name": "refresh_token",
+              "value": "YOUR_REFRESH_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "d15ff114-fa69-4afe-b12a-7e4647a8b484",
+              "name": "base_url",
+              "value": "https://partner.test-stable.shopeemobile.com",
+              "type": "string"
+            },
+            {
+              "id": "94952ecf-a093-475f-94a4-a820f4ed6f0a",
+              "name": "token_ttl_seconds",
+              "value": 10800,
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "id": "b540ed19-68a8-4078-a6b9-a5518878f1c7",
+      "name": "Shopee Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        460,
+        300
+      ],
+      "notes": "partner_key TIDAK ditulis di sini; nilainya dari environment N8N (SHOPEE_PARTNER_KEY). Lihat Panduan Setup bagian v2."
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst cfg = $input.first().json;\nconst now = Math.floor(Date.now() / 1000);\nconst path = '/api/v2/order/get_order_list';\nconst baseString = `${cfg.partner_id}${path}${now}${cfg.access_token}${cfg.shop_id}`;\nconst sign = crypto.createHmac('sha256', cfg.partner_key).update(baseString).digest('hex');\nreturn [{ json: {\n  ...cfg,\n  timestamp: now,\n  time_from: now - 900,\n  time_to: now,\n  sign,\n  list_path: path,\n} }];"
+      },
+      "id": "5532766f-c8f3-488f-9fb8-84eeed586e35",
+      "name": "Prepare get_order_list",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.base_url + $json.list_path }}",
+        "authentication": "none",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "partner_id",
+              "value": "={{ $json.partner_id }}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $json.access_token }}"
+            },
+            {
+              "name": "shop_id",
+              "value": "={{ $json.shop_id }}"
+            },
+            {
+              "name": "sign",
+              "value": "={{ $json.sign }}"
+            },
+            {
+              "name": "time_range_field",
+              "value": "create_time"
+            },
+            {
+              "name": "time_from",
+              "value": "={{ $json.time_from }}"
+            },
+            {
+              "name": "time_to",
+              "value": "={{ $json.time_to }}"
+            },
+            {
+              "name": "page_size",
+              "value": 100
+            }
+          ]
+        },
+        "options": {
+          "pagination": {
+            "pagination": {
+              "paginationMode": "updateAParameterInEachRequest",
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "qs",
+                    "name": "cursor",
+                    "value": "={{ $response.body.response.next_cursor }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ $response.body.response.more === false }}",
+              "limitPagesFetched": true,
+              "maxRequests": 50,
+              "requestInterval": 200
+            }
+          }
+        }
+      },
+      "id": "595ca534-99d0-49b5-a2a6-d9d2e9eec29b",
+      "name": "Get Order List",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        400
+      ],
+      "notes": "page_size 100 (maks API Shopee) + pagination cursor. Berhenti saat response.more === false."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pagination bawaan n8n berhenti saat response.more === false. Kalau di sini masih true,\n// artinya masih ada halaman yang tidak terambil -> gagalkan dengan suara, jangan diam-diam\n// membuang pesanan.\nconst pages = $input.all();\nconst last = pages[pages.length - 1].json;\nif (last && last.response && last.response.more === true) {\n  throw new Error(\n    'Shopee masih melaporkan halaman berikutnya (more=true, cursor=' +\n    (last.response.next_cursor || '-') + '). Pesanan tidak lengkap; periksa pagination.'\n  );\n}\nconst orders = pages.flatMap(p => (p.json && p.json.response && p.json.response.order_list) || []);\nif (!orders.length) return [];\nreturn orders.map(o => ({ json: { order_sn: o.order_sn } }));"
+      },
+      "id": "e4cf45fb-e754-4017-a3e6-7216a0dd8edd",
+      "name": "Ambil Order SN (semua halaman)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2220,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nif (!staticData.processed) staticData.processed = [];\nconst processed = new Set(staticData.processed);\nconst fresh = [];\nfor (const item of $input.all()) {\n  const sn = item.json.order_sn;\n  if (!processed.has(sn)) {\n    processed.add(sn);\n    fresh.push(item);\n  }\n}\nstaticData.processed = [...processed].slice(-5000);\nreturn fresh;"
+      },
+      "id": "b098ce30-3d54-440d-b45e-eda36b4b9771",
+      "name": "Dedup Order SNs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n// Pakai item dari Prepare get_order_list: di situ access_token yang benar-benar dipakai.\nconst cfg = $('Prepare get_order_list').first().json;\nconst sns = $input.all().map(i => i.json.order_sn);\nif (!sns.length) return [];\n// get_order_detail Shopee hanya menerima maksimal 50 order_sn per request.\nconst CHUNK = 50;\nconst chunks = [];\nfor (let i = 0; i < sns.length; i += CHUNK) chunks.push(sns.slice(i, i + CHUNK));\nconst now = Math.floor(Date.now() / 1000);\nconst path = '/api/v2/order/get_order_detail';\nconst baseString = `${cfg.partner_id}${path}${now}${cfg.access_token}${cfg.shop_id}`;\nconst sign = crypto.createHmac('sha256', cfg.partner_key).update(baseString).digest('hex');\nreturn chunks.map(chunk => ({ json: {\n  partner_id: cfg.partner_id,\n  timestamp: now,\n  access_token: cfg.access_token,\n  shop_id: cfg.shop_id,\n  sign,\n  order_sn_list: chunk,\n  base_url: cfg.base_url,\n  detail_path: path,\n} }));"
+      },
+      "id": "b72e9ee1-435f-491b-b3b5-be0c2b17a4af",
+      "name": "Prepare get_order_detail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2660,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.base_url + $json.detail_path }}",
+        "authentication": "none",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ partner_id: $json.partner_id, timestamp: $json.timestamp, access_token: $json.access_token, shop_id: $json.shop_id, sign: $json.sign, order_sn_list: $json.order_sn_list }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "6d5b7bc0-b32f-42ff-b995-7c66652e1428",
+      "name": "Get Order Detail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const orders = $input.all().flatMap(i => (i.json.response && i.json.response.order_list) || []);\nreturn orders.map(o => {\n  const items = (o.item_list || []).map(i => `${i.item_name} x${i.model_quantity_purchased}`).join(', ');\n  return { json: {\n    order_sn: o.order_sn,\n    buyer: o.buyer_username || '',\n    items,\n    total: o.total_amount || 0,\n    status: o.order_status || '',\n    created: o.create_time ? new Date(o.create_time * 1000).toISOString() : '',\n    phone: (o.recipient_address && o.recipient_address.phone) || '',\n  }};\n});"
+      },
+      "id": "1f66618f-a5b0-4033-af52-63e7e80faa85",
+      "name": "Normalize Orders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3100,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SHEET_URL_OR_ID",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "order_sn": "={{ $json.order_sn }}",
+            "buyer": "={{ $json.buyer }}",
+            "items": "={{ $json.items }}",
+            "total": "={{ $json.total }}",
+            "status": "={{ $json.status }}",
+            "created": "={{ $json.created }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "3f12ed11-3365-4c3f-b294-4c86415a2a35",
+      "name": "Append to Master Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        3320,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e69af68c-c551-4359-b77e-59993bb938cc",
+              "leftValue": "={{ $json.phone }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {},
+        "looseTypeValidation": true
+      },
+      "id": "b4e5e305-4564-4051-9e55-3e61e383ddd6",
+      "name": "Has Phone?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3540,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendTemplate",
+        "phoneNumberId": "YOUR_WA_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.phone }}",
+        "template": "order_status_update",
+        "language": "id",
+        "templateParameters": {
+          "parameters": [
+            {
+              "name": "1",
+              "value": "={{ $json.buyer }}"
+            },
+            {
+              "name": "2",
+              "value": "={{ $json.order_sn }}"
+            },
+            {
+              "name": "3",
+              "value": "={{ $json.status }}"
+            }
+          ]
+        }
+      },
+      "id": "83d33b20-f5fa-4aaa-93f9-3cdf483e145f",
+      "name": "Send WA Status Update",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        3760,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nconst sd = $getWorkflowStaticData('global');\nconst store = sd.shopeeToken || {};\nconst access = store.access_token || '';\nconst refresh = store.refresh_token || cfg.refresh_token || '';\nconst ttl = Number(cfg.token_ttl_seconds) || 10800;\nconst ageSec = store.refreshed_at ? Math.round((Date.now() - store.refreshed_at) / 1000) : null;\nconst needRefresh = !access || ageSec === null || ageSec >= ttl;\nreturn [{ json: {\n  partner_id: cfg.partner_id,\n  partner_key: cfg.partner_key,\n  shop_id: cfg.shop_id,\n  base_url: cfg.base_url,\n  access_token: access,\n  refresh_token: refresh,\n  token_age_sec: ageSec,\n  need_refresh: needRefresh,\n} }];"
+      },
+      "id": "b74ecb64-dd6f-44f3-baf0-d808551f0274",
+      "name": "Token State",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        400
+      ],
+      "notes": "Pakai access_token dari static data kalau masih segar; kalau belum ada atau sudah lewat TTL, minta refresh."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ba0e2ae2-33fa-4b20-b58d-175d84bd6bd5",
+              "leftValue": "={{ $json.need_refresh }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1985e2b6-aa42-46db-82a9-16867a9005c4",
+      "name": "Perlu Refresh Token?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst cfg = $input.first().json;\nconst now = Math.floor(Date.now() / 1000);\nconst path = '/auth/access_token/get';\n// API publik (auth): base string = partner_id + path + timestamp\n// (TANPA access_token dan shop_id — beda dari API level toko)\nconst baseString = `${cfg.partner_id}${path}${now}`;\nconst sign = crypto.createHmac('sha256', cfg.partner_key).update(baseString).digest('hex');\nreturn [{ json: { ...cfg, timestamp: now, sign, path } }];"
+      },
+      "id": "04268f2f-c607-4a76-a662-3eec7363943c",
+      "name": "Prepare refresh token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.base_url + $json.path }}",
+        "authentication": "none",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ partner_id: $json.partner_id, timestamp: $json.timestamp, sign: $json.sign, refresh_token: $json.refresh_token, shop_id: $json.shop_id }) }}",
+        "options": {}
+      },
+      "id": "17e8f92e-a4d1-464d-93c9-0d3c1e9bff22",
+      "name": "Refresh Access Token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst cfg = $('Prepare refresh token').first().json;\nif (data.error && data.error !== '') {\n  throw new Error(`Refresh token Shopee gagal: ${data.error} - ${data.message || ''}`);\n}\nif (!data.access_token || !data.refresh_token) {\n  throw new Error('Refresh token tidak mengembalikan access_token/refresh_token');\n}\nconst sd = $getWorkflowStaticData('global');\nsd.shopeeToken = {\n  access_token: data.access_token,\n  refresh_token: data.refresh_token,\n  refreshed_at: Date.now(),\n  expire_in: data.expire_in || null,\n};\nreturn [{ json: {\n  partner_id: cfg.partner_id,\n  partner_key: cfg.partner_key,\n  shop_id: cfg.shop_id,\n  base_url: cfg.base_url,\n  access_token: data.access_token,\n  refresh_token: data.refresh_token,\n  need_refresh: false,\n} }];"
+      },
+      "id": "106eb68a-35e2-4afe-9099-a6d862efa6ff",
+      "name": "Simpan Token Baru",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        260
+      ],
+      "notes": "Shopee memutar refresh_token tiap kali dipakai: yang lama tidak berlaku lagi."
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Shopee Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shopee Config": {
+      "main": [
+        [
+          {
+            "node": "Token State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Token State": {
+      "main": [
+        [
+          {
+            "node": "Perlu Refresh Token?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Perlu Refresh Token?": {
+      "main": [
+        [
+          {
+            "node": "Prepare refresh token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare get_order_list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare refresh token": {
+      "main": [
+        [
+          {
+            "node": "Refresh Access Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Refresh Access Token": {
+      "main": [
+        [
+          {
+            "node": "Simpan Token Baru",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simpan Token Baru": {
+      "main": [
+        [
+          {
+            "node": "Prepare get_order_list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare get_order_list": {
+      "main": [
+        [
+          {
+            "node": "Get Order List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Order List": {
+      "main": [
+        [
+          {
+            "node": "Ambil Order SN (semua halaman)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil Order SN (semua halaman)": {
+      "main": [
+        [
+          {
+            "node": "Dedup Order SNs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedup Order SNs": {
+      "main": [
+        [
+          {
+            "node": "Prepare get_order_detail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare get_order_detail": {
+      "main": [
+        [
+          {
+            "node": "Get Order Detail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Order Detail": {
+      "main": [
+        [
+          {
+            "node": "Normalize Orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Orders": {
+      "main": [
+        [
+          {
+            "node": "Append to Master Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Master Sheet": {
+      "main": [
+        [
+          {
+            "node": "Has Phone?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Phone?": {
+      "main": [
+        [
+          {
+            "node": "Send WA Status Update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "library": "shopee/toko-online-order-pack-v2.json",
+    "derivedFrom": "Workflow JSON — Toko Online Order Pack.json",
+    "changes": [
+      "refresh token otomatis + static data",
+      "pagination cursor page_size 100 + gagal bersuara",
+      "partner_key dari $env.SHOPEE_PARTNER_KEY",
+      "get_order_detail dipecah per 50 order_sn"
+    ]
+  }
+}

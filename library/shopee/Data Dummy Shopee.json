@@ -1,0 +1,62 @@
+{
+  "response": {
+    "order_list": [
+      {
+        "order_sn": "TEST001",
+        "buyer_username": "budi_toko",
+        "item_list": [
+          {
+            "item_name": "Kemeja Linen Pria",
+            "model_quantity_purchased": 2
+          },
+          {
+            "item_name": "Celana Chino",
+            "model_quantity_purchased": 1
+          }
+        ],
+        "total_amount": 459000,
+        "order_status": "READY_TO_SHIP",
+        "create_time": 1793067300,
+        "recipient_address": {
+          "phone": "6281234567890"
+        }
+      },
+      {
+        "order_sn": "TEST002",
+        "buyer_username": "siti_shop",
+        "item_list": [
+          {
+            "item_name": "Dress Midi Floral",
+            "model_quantity_purchased": 1
+          }
+        ],
+        "total_amount": 189000,
+        "order_status": "SHIPPED",
+        "create_time": 1793071800,
+        "recipient_address": {
+          "phone": ""
+        }
+      },
+      {
+        "order_sn": "TEST003",
+        "buyer_username": "agus_store",
+        "item_list": [
+          {
+            "item_name": "Sepatu Sneakers",
+            "model_quantity_purchased": 1
+          },
+          {
+            "item_name": "Kaos Polos",
+            "model_quantity_purchased": 3
+          }
+        ],
+        "total_amount": 725000,
+        "order_status": "COMPLETED",
+        "create_time": 1793007900,
+        "recipient_address": {
+          "phone": "6289876543210"
+        }
+      }
+    ]
+  }
+}
